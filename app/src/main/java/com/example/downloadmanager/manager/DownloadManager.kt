@@ -1,7 +1,6 @@
 package com.example.downloadmanager.manager
 
 import android.app.Application
-import android.os.Environment
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.preference.PreferenceManager
@@ -9,6 +8,7 @@ import com.example.downloadmanager.extraction.BrowserSessionBridge
 import com.example.downloadmanager.model.DownloadItem
 import com.example.downloadmanager.model.DownloadRepository
 import com.example.downloadmanager.model.DownloadStatus
+import com.example.downloadmanager.utils.DownloadStorage
 import com.example.downloadmanager.utils.FilenameResolver
 import com.example.downloadmanager.utils.HttpRangeValidator
 import com.example.downloadmanager.utils.MediaAssetHelper
@@ -1207,22 +1207,7 @@ class DownloadManager(
             ?: "download_${System.currentTimeMillis()}"
     }
 
-    fun getDefaultDownloadPath(): String {
-        val ctx = context ?: return File(System.getProperty("java.io.tmpdir"), "Downloads").apply { mkdirs() }.absolutePath
-        val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
-        val saved = prefs.getString("default_save_path", null)
-        if (!saved.isNullOrBlank()) {
-            val dir = File(saved)
-            if (dir.exists() || dir.mkdirs()) return dir.absolutePath
-        }
-        val appExternal = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-        if (appExternal != null && (appExternal.exists() || appExternal.mkdirs())) {
-            return appExternal.absolutePath
-        }
-        val internalDir = File(ctx.filesDir, "Downloads")
-        if (!internalDir.exists()) internalDir.mkdirs()
-        return internalDir.absolutePath
-    }
+    fun getDefaultDownloadPath(): String = DownloadStorage.defaultDirectory(context).absolutePath
 
     private fun getMimeTypeFromFilename(filename: String): String {
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.US)

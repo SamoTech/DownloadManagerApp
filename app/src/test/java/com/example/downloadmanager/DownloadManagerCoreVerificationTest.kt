@@ -836,6 +836,21 @@ class DownloadManagerCoreVerificationTest {
     // =========================================================================
 
     @Test
+    fun lucaSaveLocationPreservesSubfoldersAndRejectsPathsOutsideTheRoot() {
+        val temp = createTempDirectory("luca_storage").toFile()
+        try {
+            val base = File(temp, "Download/Luca")
+            assertEquals("", com.example.downloadmanager.utils.DownloadStorage.relativeDirectory(base, base))
+            assertEquals("Torrents/Example", com.example.downloadmanager.utils.DownloadStorage.relativeDirectory(
+                base, File(base, "Torrents/Example")
+            ))
+            assertNull(com.example.downloadmanager.utils.DownloadStorage.relativeDirectory(base, File(base, "../Luca-other")))
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullHttpDownloadRejectsAnUnrequestedPartialBody() = runBlocking {
         val target = createTempDirectory("http_unsolicited_partial").toFile()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

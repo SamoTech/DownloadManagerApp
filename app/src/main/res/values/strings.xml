@@ -203,4 +203,5 @@
     <string name="browser_media_badge">Download Media (%d)</string>
     <string name="browser_stop_loading">Stop Loading</string>
     <string name="copyright_disclaimer_short">Independent public download manager. Download only public-domain, Creative Commons, or authorized files.</string>
+    <string name="download_saved_in_app">Download available in Luca. Shared folder copy failed.</string>
 </resources>
