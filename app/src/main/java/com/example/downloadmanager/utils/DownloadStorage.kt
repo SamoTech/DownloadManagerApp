@@ -2,12 +2,16 @@ package com.example.downloadmanager.utils
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.ClipData
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.preference.PreferenceManager
 import com.example.downloadmanager.model.DownloadItem
+import com.example.downloadmanager.model.DownloadStatus
+import com.example.downloadmanager.model.DownloadType
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
@@ -75,6 +79,30 @@ object DownloadStorage {
 
     private fun exports(context: Context) = context.getSharedPreferences("shared_downloads", Context.MODE_PRIVATE)
 
+    private fun keepsWorkingCopy(item: DownloadItem): Boolean =
+        item.downloadType == DownloadType.TORRENT || item.downloadType == DownloadType.MAGNET
+
+    fun sharedFileUri(context: Context, item: DownloadItem): Uri? {
+        if (item.status != DownloadStatus.COMPLETED || keepsWorkingCopy(item)) return null
+        return exports(context).getStringSet(item.id.toString(), emptySet())
+            ?.singleOrNull()?.let(Uri::parse)
+    }
+
+    fun sharedFileIntent(context: Context, item: DownloadItem, action: String): Intent? {
+        val uri = sharedFileUri(context, item) ?: return null
+        val mime = context.contentResolver.getType(uri) ?: item.mimeType.ifBlank { "*/*" }
+        return Intent(action).apply {
+            if (action == Intent.ACTION_VIEW) setDataAndType(uri, mime)
+            else {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TITLE, item.filename)
+            }
+            clipData = ClipData.newRawUri(item.filename, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
     suspend fun publishCompleted(context: Context, item: DownloadItem) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val parent = File(item.savePath)
@@ -117,6 +145,8 @@ object DownloadStorage {
                     }
                 ) ?: throw IOException("Could not create a file in $relativePath")
                 pending += uri
+                val expectedSize = file.length()
+                var copied = 0L
                 val output = resolver.openOutputStream(uri, "w") ?: throw IOException("Could not open $relativePath")
                 output.use { sink ->
                     file.inputStream().use { input ->
@@ -126,9 +156,11 @@ object DownloadStorage {
                             val count = input.read(buffer)
                             if (count < 0) break
                             sink.write(buffer, 0, count)
+                            copied += count
                         }
                     }
                 }
+                if (copied != expectedSize) throw IOException("The completed file changed during publication")
             }
             if (pending.isEmpty()) throw IOException("No completed files to publish")
             for (uri in pending) {
@@ -143,6 +175,8 @@ object DownloadStorage {
             pending.forEach { uri -> runCatching { resolver.delete(uri, null, null) } }
             throw failure
         }
+        // The URI is durable before the private copy is removed. Keep torrent payloads for seeding.
+        if (root.isFile && !keepsWorkingCopy(item)) root.delete()
     }
 
     fun removeRecord(context: Context, id: Long, deleteFiles: Boolean) {

@@ -5,19 +5,23 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
 import com.example.downloadmanager.R
 import com.example.downloadmanager.activity.MainActivity
@@ -126,8 +130,14 @@ class DownloadService : Service() {
         }
     }
 
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            serviceScope.launch { enforceNetworkPolicyAndProcessQueue() }
+        }
+    }
+
     private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "use_mobile_data" || key == "max_concurrent_downloads" || key == "auto_resume_failed") {
+        if (key == "use_mobile_data" || key == "max_concurrent_downloads" || key == "auto_resume_failed" || key == DownloadRecoveryWorker.CHARGING_ONLY_KEY) {
             serviceScope.launch {
                 enforceNetworkPolicyAndProcessQueue()
             }
@@ -164,6 +174,10 @@ class DownloadService : Service() {
             Log.w(TAG, "Failed to register network callback: ${e.message}")
         }
         prefs.registerOnSharedPreferenceChangeListener(prefChangeListener)
+        ContextCompat.registerReceiver(this, powerReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         // Recover any leftover DOWNLOADING rows from previous process death into QUEUED
         serviceScope.launch {
@@ -276,10 +290,23 @@ class DownloadService : Service() {
     private enum class NetworkEligibility {
         ELIGIBLE,
         NO_NETWORK,
-        WAITING_FOR_WIFI
+        WAITING_FOR_WIFI,
+        WAITING_FOR_CHARGE;
+
+        fun message(context: Context): String = context.getString(when (this) {
+            WAITING_FOR_WIFI -> R.string.download_waiting_for_wifi
+            WAITING_FOR_CHARGE -> R.string.download_waiting_for_charge
+            else -> R.string.download_waiting_for_network
+        })
     }
 
     private fun checkNetworkEligibility(): NetworkEligibility {
+        if (prefs.getBoolean(DownloadRecoveryWorker.CHARGING_ONLY_KEY, false)) {
+            val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if ((battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) == 0) {
+                return NetworkEligibility.WAITING_FOR_CHARGE
+            }
+        }
         return try {
             val activeNetwork = connectivityManager.activeNetwork ?: return NetworkEligibility.NO_NETWORK
             val caps = connectivityManager.getNetworkCapabilities(activeNetwork)
@@ -302,16 +329,15 @@ class DownloadService : Service() {
 
     private suspend fun enforceNetworkPolicyAndProcessQueue() {
         val eligibility = checkNetworkEligibility()
-        if (eligibility == NetworkEligibility.WAITING_FOR_WIFI && activeDownloadIds.isNotEmpty()) {
+        if (eligibility != NetworkEligibility.ELIGIBLE && activeDownloadIds.isNotEmpty()) {
             val runningIds = activeDownloadIds.toList()
             for (id in runningIds) {
                 val item = repository.getDownloadById(id)
-                stopManagerForDownload(id, item?.downloadType)
-                repository.updateStatus(
-                    id = id,
-                    status = DownloadStatus.QUEUED,
-                    error = "Waiting for Wi-Fi"
-                )
+                if (item?.status != DownloadStatus.DOWNLOADING) continue
+                stopManagerForDownload(id, item.downloadType)
+                if (repository.getDownloadById(id)?.status == DownloadStatus.DOWNLOADING) {
+                    repository.updateStatus(id, DownloadStatus.QUEUED, eligibility.message(this))
+                }
             }
             DownloadRecoveryWorker.enqueueRecovery(this)
             demoteForegroundIfIdle()
@@ -496,11 +522,7 @@ class DownloadService : Service() {
 
             val eligibility = checkNetworkEligibility()
             if (eligibility != NetworkEligibility.ELIGIBLE) {
-                val waitingMessage = if (eligibility == NetworkEligibility.WAITING_FOR_WIFI) {
-                    "Waiting for Wi-Fi"
-                } else {
-                    "Waiting for network connection"
-                }
+                val waitingMessage = eligibility.message(this)
                 for (queued in queuedItems) {
                     if (queued.errorMessage != waitingMessage) {
                         repository.updateStatus(
@@ -998,6 +1020,7 @@ class DownloadService : Service() {
         try {
             connectivityManager.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {}
+        runCatching { unregisterReceiver(powerReceiver) }
         prefs.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
         serviceScope.cancel()
         super.onDestroy()

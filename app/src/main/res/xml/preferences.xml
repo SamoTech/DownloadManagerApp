@@ -32,6 +32,11 @@
             android:defaultValue="true" />
 
         <SwitchPreferenceCompat
+            android:key="download_only_while_charging"
+            android:title="@string/download_while_charging"
+            android:defaultValue="false" />
+
+        <SwitchPreferenceCompat
             android:key="auto_resume_failed"
             android:title="@string/auto_resume"
             android:defaultValue="true" />

@@ -186,4 +186,9 @@
     <string name="detected_links">الروابط المكتشفة القابلة للتحميل</string>
     <string name="download_all">تحميل الكل</string>
     <string name="media_player">مشغل الوسائط</string>
+    <string name="download_while_charging">التنزيل أثناء الشحن فقط</string>
+    <string name="download_waiting_for_wifi">في انتظار واي فاي</string>
+    <string name="download_waiting_for_charge">في انتظار الشحن</string>
+    <string name="download_waiting_for_network">في انتظار الاتصال بالشبكة</string>
+    <string name="download_batch_confirmation">تضيف %1$d رابط لطابور التنزيل؟</string>
 </resources>

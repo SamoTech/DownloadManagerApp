@@ -28,6 +28,7 @@ import com.example.downloadmanager.model.DownloadType
 import com.example.downloadmanager.service.DownloadService
 import com.example.downloadmanager.utils.EdgeToEdgeHelper
 import com.example.downloadmanager.utils.MediaAssetHelper
+import com.example.downloadmanager.utils.DownloadStorage
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -485,6 +486,21 @@ class DownloadDetailActivity : AppCompatActivity() {
     }
     
     private fun openFile(downloadItem: DownloadItem) {
+        val sharedUri = DownloadStorage.sharedFileUri(this, downloadItem)
+        if (sharedUri != null) {
+            val mime = contentResolver.getType(sharedUri) ?: downloadItem.mimeType
+            if (mime.startsWith("audio/") || mime.startsWith("video/")) {
+                startActivity(Intent(this, MediaPlayerActivity::class.java).putExtra("download_id", downloadItem.id))
+            } else {
+                try {
+                    val view = DownloadStorage.sharedFileIntent(this, downloadItem, Intent.ACTION_VIEW)
+                    if (view != null) startActivity(view)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this, R.string.error_file_not_found, Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         val resolvedFile = MediaAssetHelper.resolveTargetFileForOpenOrShare(downloadItem)
         if (resolvedFile == null || !resolvedFile.exists() || !resolvedFile.isFile) {
             Toast.makeText(this, R.string.error_file_not_found, Toast.LENGTH_SHORT).show()
@@ -543,6 +559,10 @@ class DownloadDetailActivity : AppCompatActivity() {
     
     private fun shareFile(downloadItem: DownloadItem) {
         try {
+            DownloadStorage.sharedFileIntent(this, downloadItem, Intent.ACTION_SEND)?.let {
+                startActivity(Intent.createChooser(it, downloadItem.filename))
+                return
+            }
             val file = MediaAssetHelper.resolveTargetFileForOpenOrShare(downloadItem)
             if (file != null && file.exists() && file.isFile) {
                 val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)

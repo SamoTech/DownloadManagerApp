@@ -204,4 +204,9 @@
     <string name="browser_stop_loading">Stop Loading</string>
     <string name="copyright_disclaimer_short">Independent public download manager. Download only public-domain, Creative Commons, or authorized files.</string>
     <string name="download_saved_in_app">Download available in Luca. Shared folder copy failed.</string>
+    <string name="download_while_charging">Download only while charging</string>
+    <string name="download_waiting_for_wifi">Waiting for Wi-Fi</string>
+    <string name="download_waiting_for_charge">Waiting for charging</string>
+    <string name="download_waiting_for_network">Waiting for network connection</string>
+    <string name="download_batch_confirmation">Add %1$d links to the download queue?</string>
 </resources>
