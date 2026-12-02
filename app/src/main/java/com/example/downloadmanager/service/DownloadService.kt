@@ -36,6 +36,7 @@ import com.example.downloadmanager.model.DownloadRepository
 import com.example.downloadmanager.model.DownloadStatus
 import com.example.downloadmanager.model.DownloadType
 import com.example.downloadmanager.utils.DownloadRecoveryWorker
+import com.example.downloadmanager.utils.DownloadStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,7 @@ class DownloadService : Service() {
 
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val publicationMutex = Mutex()
     private lateinit var repository: DownloadRepository
     private lateinit var notificationManager: NotificationManager
     private lateinit var prefs: SharedPreferences
@@ -566,16 +568,8 @@ class DownloadService : Service() {
                 }
             }
 
-            val onCompleteCallback: (DownloadItem) -> Unit = { completedItem ->
-                serviceScope.launch {
-                    showCompletionNotification(completedItem.id, completedItem.filename)
-                    if ((completedItem.downloadType == DownloadType.TORRENT || completedItem.downloadType == DownloadType.MAGNET) &&
-                        torrentDownloadManager.isSeedingEnabled()
-                    ) {
-                        startSeeding(completedItem.id)
-                    }
-                }
-            }
+            var completedForPublication: DownloadItem? = null
+            val onCompleteCallback: (DownloadItem) -> Unit = { completedForPublication = it }
 
             val onErrorCallback: (DownloadItem, String) -> Unit = { failedItem, errorMsg ->
                 serviceScope.launch {
@@ -633,6 +627,26 @@ class DownloadService : Service() {
             }
 
             job.join()
+            completedForPublication?.let { completed ->
+                val publishFailed = publicationMutex.withLock {
+                    if (repository.getDownloadById(completed.id)?.status != DownloadStatus.COMPLETED) return@let
+                    try {
+                        DownloadStorage.publishCompleted(this, completed)
+                        false
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not publish completed download ${completed.id}", e)
+                        true
+                    }
+                }
+                showCompletionNotification(completed.id, completed.filename, publishFailed)
+                if ((completed.downloadType == DownloadType.TORRENT || completed.downloadType == DownloadType.MAGNET) &&
+                    torrentDownloadManager.isSeedingEnabled()
+                ) {
+                    startSeeding(completed.id)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -772,30 +786,33 @@ class DownloadService : Service() {
     fun deleteDownload(id: Long, deleteFile: Boolean = false) {
         serviceScope.launch {
             val item = repository.getDownloadById(id)
-            if (item != null) {
-                stopManagerForDownload(id, item.downloadType)
-                cleanupStagingFilesForItem(item)
-                if (deleteFile) {
-                    runCatching {
-                        val baseDir = File(item.savePath)
-                        val cleanName = com.example.downloadmanager.utils.TorrentPathSafety.validateComponent(item.filename)
-                        val target = com.example.downloadmanager.utils.TorrentPathSafety.resolveContainedFile(baseDir, cleanName)
-                        if (target.exists()) {
-                            val markerFile = File(target, com.example.downloadmanager.utils.TorrentPathSafety.TORRENT_IDENTITY_MARKER)
-                            val ownedByOtherJob = if (markerFile.exists()) {
-                                val markerText = runCatching { markerFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
-                                markerText.startsWith("job:") && markerText.substringBefore("|") != "job:${item.id}"
-                            } else {
-                                false
-                            }
-                            if (!ownedByOtherJob) {
-                                if (target.isDirectory) target.deleteRecursively() else target.delete()
+            if (item != null) stopManagerForDownload(id, item.downloadType)
+            publicationMutex.withLock {
+                if (item != null) {
+                    cleanupStagingFilesForItem(item)
+                    if (deleteFile) {
+                        runCatching {
+                            val baseDir = File(item.savePath)
+                            val cleanName = com.example.downloadmanager.utils.TorrentPathSafety.validateComponent(item.filename)
+                            val target = com.example.downloadmanager.utils.TorrentPathSafety.resolveContainedFile(baseDir, cleanName)
+                            if (target.exists()) {
+                                val markerFile = File(target, com.example.downloadmanager.utils.TorrentPathSafety.TORRENT_IDENTITY_MARKER)
+                                val ownedByOtherJob = if (markerFile.exists()) {
+                                    val markerText = runCatching { markerFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
+                                    markerText.startsWith("job:") && markerText.substringBefore("|") != "job:${item.id}"
+                                } else {
+                                    false
+                                }
+                                if (!ownedByOtherJob) {
+                                    if (target.isDirectory) target.deleteRecursively() else target.delete()
+                                }
                             }
                         }
                     }
                 }
+                DownloadStorage.removeRecord(this, id, deleteFile)
+                repository.delete(id)
             }
-            repository.delete(id)
             notificationManager.cancel(id.toInt() + 1000)
             processQueue()
         }
@@ -934,7 +951,7 @@ class DownloadService : Service() {
         notificationManager.notify(id.toInt() + 1000, notification)
     }
 
-    private fun showCompletionNotification(id: Long, title: String) {
+    private fun showCompletionNotification(id: Long, title: String, publishFailed: Boolean = false) {
         notificationManager.cancel(id.toInt() + 1000)
         if (!areNotificationsEnabled()) return
 
@@ -946,7 +963,7 @@ class DownloadService : Service() {
         )
 
         val notification = NotificationCompat.Builder(this, COMPLETE_CHANNEL_ID)
-            .setContentTitle("Download Complete")
+            .setContentTitle(if (publishFailed) getString(R.string.download_saved_in_app) else "Download Complete")
             .setContentText(title)
             .setSmallIcon(R.drawable.ic_download)
             .setContentIntent(pendingIntent)

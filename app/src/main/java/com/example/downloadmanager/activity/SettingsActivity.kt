@@ -1,7 +1,6 @@
 package com.example.downloadmanager.activity
 
 import android.os.Bundle
-import android.os.Environment
 import android.view.MenuItem
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
@@ -12,6 +11,7 @@ import androidx.preference.SwitchPreferenceCompat
 import android.view.View
 import com.example.downloadmanager.BuildConfig
 import com.example.downloadmanager.R
+import com.example.downloadmanager.utils.DownloadStorage
 import com.example.downloadmanager.utils.EdgeToEdgeHelper
 
 class SettingsActivity : AppCompatActivity() {
@@ -51,12 +51,14 @@ class SettingsActivity : AppCompatActivity() {
             findPreference<Preference>("pref_app_version")?.summary =
                 "Luca Download Manager v${BuildConfig.VERSION_NAME}"
 
-            // Populate default save location if empty
-            val savePathPref = findPreference<EditTextPreference>("default_save_path")
-            if (savePathPref != null && savePathPref.text.isNullOrBlank()) {
-                val defaultDir = requireContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.absolutePath
-                    ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
-                savePathPref.text = defaultDir
+            val savePathPref = findPreference<EditTextPreference>(DownloadStorage.DEFAULT_PATH_KEY)
+            savePathPref?.summaryProvider = Preference.SummaryProvider<EditTextPreference> { preference ->
+                val context = preference.context
+                if (DownloadStorage.isBuiltInPreference(context, preference.text)) {
+                    DownloadStorage.displayPath(context, DownloadStorage.defaultDirectory(context).absolutePath)
+                } else {
+                    preference.text.orEmpty()
+                }
             }
 
             // Apply Dark Mode immediately when toggled

@@ -35,6 +35,7 @@ import com.example.downloadmanager.model.DownloadType
 import com.example.downloadmanager.model.TorrentFileInfo
 import com.example.downloadmanager.model.VideoFormat
 import com.example.downloadmanager.service.DownloadService
+import com.example.downloadmanager.utils.DownloadStorage
 import com.example.downloadmanager.utils.EdgeToEdgeHelper
 import com.example.downloadmanager.utils.FilenameResolver
 import com.example.downloadmanager.utils.UrlClassifier
@@ -292,8 +293,9 @@ class AddDownloadActivity : AppCompatActivity() {
     }
 
     private fun applySavePath(chosenPath: String) {
-        binding.etSavePath.setText(chosenPath)
-        binding.etTorrentSavePath.setText(chosenPath)
+        val displayPath = DownloadStorage.displayPath(this, chosenPath)
+        binding.etSavePath.setText(displayPath)
+        binding.etTorrentSavePath.setText(displayPath)
         val baseDir = downloadManager.getDefaultDownloadPath()
         val musicDir = File(baseDir, "Music").absolutePath
         val videosDir = File(baseDir, "Videos").absolutePath
@@ -959,18 +961,16 @@ class AddDownloadActivity : AppCompatActivity() {
 
     private fun showSavePathSelectorDialog(@Suppress("UNUSED_PARAMETER") isTorrent: Boolean) {
         val baseDir = downloadManager.getDefaultDownloadPath()
-        val options = arrayOf(
-            "Default Downloads ($baseDir)",
-            "Music (${File(baseDir, "Music").absolutePath})",
-            "Videos (${File(baseDir, "Videos").absolutePath})",
-            "Torrents (${File(baseDir, "Torrents").absolutePath})"
-        )
         val paths = arrayOf(
             baseDir,
             File(baseDir, "Music").apply { mkdirs() }.absolutePath,
             File(baseDir, "Videos").apply { mkdirs() }.absolutePath,
             File(baseDir, "Torrents").apply { mkdirs() }.absolutePath
         )
+        val names = arrayOf("Default Downloads", "Music", "Videos", "Torrents")
+        val options = paths.mapIndexed { index, path ->
+            "${names[index]} (${DownloadStorage.displayPath(this, path)})"
+        }.toTypedArray()
 
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.select_file)
@@ -1018,6 +1018,7 @@ class AddDownloadActivity : AppCompatActivity() {
         metadataExtractJob?.cancel()
 
         val savePath = binding.etSavePath.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { DownloadStorage.resolveEnteredPath(this, it) }
             ?: downloadManager.getDefaultDownloadPath()
 
         val inputFilename = binding.etFilename.text?.toString()?.trim().orEmpty()
