@@ -810,7 +810,7 @@ class DownloadService : Service() {
                         }
                     }
                 }
-                DownloadStorage.removeRecord(this, id, deleteFile)
+                DownloadStorage.removeRecord(this@DownloadService, id, deleteFile)
                 repository.delete(id)
             }
             notificationManager.cancel(id.toInt() + 1000)
