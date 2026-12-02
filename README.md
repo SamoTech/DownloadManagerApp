@@ -60,3 +60,7 @@ An Android download manager for direct HTTP/HTTPS files, BitTorrent/Magnet trans
 # Run Android Lint
 ./gradlew :app:lintDebug
 ```
+
+## On-device verification
+
+Use [the device and competitor protocol](docs/DEVICE_VALIDATION.md) to measure resumability, storage, battery, and playback from the shared downloads folder. Android background-start restrictions can defer a queued transfer until Luca is reopened.

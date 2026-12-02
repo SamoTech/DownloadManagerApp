@@ -37,6 +37,7 @@ import com.example.downloadmanager.model.DownloadType
 import com.example.downloadmanager.service.DownloadService
 import com.example.downloadmanager.utils.EdgeToEdgeHelper
 import com.example.downloadmanager.utils.MediaAssetHelper
+import com.example.downloadmanager.utils.DownloadStorage
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import java.io.File
 
@@ -379,6 +380,21 @@ class MainActivity : AppCompatActivity() {
     }
     
     private fun openFile(downloadItem: DownloadItem) {
+        val sharedUri = DownloadStorage.sharedFileUri(this, downloadItem)
+        if (sharedUri != null) {
+            val mime = contentResolver.getType(sharedUri) ?: downloadItem.mimeType
+            if (mime.startsWith("audio/") || mime.startsWith("video/")) {
+                startActivity(Intent(this, MediaPlayerActivity::class.java).putExtra("download_id", downloadItem.id))
+            } else {
+                try {
+                    val view = DownloadStorage.sharedFileIntent(this, downloadItem, Intent.ACTION_VIEW)
+                    if (view != null) startActivity(view)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this, R.string.error_file_not_found, Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         val resolvedFile = MediaAssetHelper.resolveTargetFileForOpenOrShare(downloadItem)
         val candidateName = resolvedFile?.name ?: downloadItem.filename
         val effectiveMime = resolvedFile?.let {
@@ -426,6 +442,10 @@ class MainActivity : AppCompatActivity() {
     
     private fun shareFile(downloadItem: DownloadItem) {
         try {
+            DownloadStorage.sharedFileIntent(this, downloadItem, Intent.ACTION_SEND)?.let {
+                startActivity(Intent.createChooser(it, downloadItem.filename))
+                return
+            }
             val file = MediaAssetHelper.resolveTargetFileForOpenOrShare(downloadItem)
                 ?: File(downloadItem.savePath, downloadItem.filename)
             if (file.exists() && file.isFile) {
@@ -531,12 +551,31 @@ class MainActivity : AppCompatActivity() {
                 val url = intent.dataString
                 url?.let { handleUrl(it) }
             } else if (intent.hasExtra(Intent.EXTRA_TEXT)) {
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                text?.let { handleUrl(it) }
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+                val links = sharedDownloadLinks(text)
+                when {
+                    links.size > 1 -> confirmSharedDownloads(links)
+                    links.size == 1 -> handleUrl(links.single())
+                    text.isNotBlank() -> handleUrl(text)
+                }
             }
         }
     }
     
+    internal fun sharedDownloadLinks(text: String): List<String> =
+        Regex("""(?:https?://|magnet:\?)[^\s<>"]+""", RegexOption.IGNORE_CASE)
+            .findAll(text).mapNotNull { AddDownloadActivity.normalizeAndValidateUrl(it.value) }
+            .distinct().take(50).toList()
+
+    private fun confirmSharedDownloads(links: List<String>) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.add_download)
+            .setMessage(getString(R.string.download_batch_confirmation, links.size))
+            .setPositiveButton(R.string.yes) { _, _ -> links.forEach { startDownload(it) } }
+            .setNegativeButton(R.string.no, null)
+            .show()
+    }
+
     private fun handleUrl(url: String) {
         val cleaned = AddDownloadActivity.normalizeAndValidateUrl(url) ?: url.trim()
         if (cleaned.startsWith("http", ignoreCase = true) ||

@@ -44,6 +44,7 @@ import com.example.downloadmanager.model.DownloadRepository
 import com.example.downloadmanager.model.DownloadStatus
 import com.example.downloadmanager.utils.EdgeToEdgeHelper
 import com.example.downloadmanager.utils.MediaAssetHelper
+import com.example.downloadmanager.utils.DownloadStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -328,6 +329,24 @@ class MediaPlayerActivity : AppCompatActivity() {
     private fun playDownloadItem(item: DownloadItem) {
         currentDownloadItem = item
         lifecycleScope.launch {
+            val sharedUri = DownloadStorage.sharedFileUri(this@MediaPlayerActivity, item)
+            if (sharedUri != null) {
+                val mime = withContext(Dispatchers.IO) {
+                    contentResolver.getType(sharedUri) ?: item.mimeType
+                }
+                hasRepairedCurrentFile = false
+                currentMediaFile = null
+                currentIsVideo = mime.startsWith("video/")
+                currentTitle = item.videoTitle?.takeIf { it.isNotBlank() } ?: item.filename
+                supportActionBar?.title = currentTitle
+                runCatching { platformAudioPlayer?.release() }
+                platformAudioPlayer = null
+                isUsingPlatformAudioPlayer = false
+                binding.platformVideoView.stopPlayback()
+                isUsingPlatformVideoPlayer = false
+                startExoMedia(sharedUri, currentIsVideo, null, item.fileSize)
+                return@launch
+            }
             val resolvedPair = withContext(Dispatchers.IO) {
                 val candidate = MediaAssetHelper.resolvePlayableFile(item)
                     ?: File(item.savePath, item.filename)
@@ -427,7 +446,7 @@ class MediaPlayerActivity : AppCompatActivity() {
                     val repairedSummary = withContext(Dispatchers.IO) {
                         MediaAssetHelper.inspectMediaCodecSummary(repairedFile, repairedIsVideo)
                     }
-                    startValidatedExoPlayer(repairedFile, repairedMime, repairedIsVideo, repairedSummary)
+                    startValidatedExoPlayer(repairedFile, repairedIsVideo, repairedSummary)
                 } else {
                     updateMediaTitles(title, "Media file is incomplete or unsupported — tap Retry in Downloads")
                     Toast.makeText(this@MediaPlayerActivity, R.string.error_open_file, Toast.LENGTH_SHORT).show()
@@ -437,17 +456,20 @@ class MediaPlayerActivity : AppCompatActivity() {
 
             val effectiveIsVideo = detectedMime.startsWith("video/") || (isVideo && !detectedMime.startsWith("audio/"))
             currentIsVideo = effectiveIsVideo
-            startValidatedExoPlayer(file, detectedMime, effectiveIsVideo, resolvedSummary)
+            startValidatedExoPlayer(file, effectiveIsVideo, resolvedSummary)
         }
     }
 
     private fun startValidatedExoPlayer(
         file: File,
-        detectedMime: String,
         isVideo: Boolean,
         subtitle: String?
     ) {
-        val sizeStr = formatBytes(file.length())
+        startExoMedia(Uri.fromFile(file), isVideo, subtitle, file.length())
+    }
+
+    private fun startExoMedia(uri: Uri, isVideo: Boolean, subtitle: String?, size: Long) {
+        val sizeStr = formatBytes(size)
         val infoLine = listOfNotNull(
             subtitle ?: if (isVideo) "HD Video" else "Studio Audio",
             sizeStr.takeIf { it.isNotEmpty() }
@@ -468,7 +490,7 @@ class MediaPlayerActivity : AppCompatActivity() {
         binding.playerView.player = player
         // Build MediaItem from file:// URI without forcing a restrictive container MIME hint
         // so DefaultExtractorsFactory sniffs the exact header bytes (MP4, fMP4, MPEG-TS, WebM, MKV, MP3, ADTS, FLAC, OGG, WAV)
-        val mediaItem = MediaItem.fromUri(Uri.fromFile(file))
+        val mediaItem = MediaItem.fromUri(uri)
         player.setMediaItem(mediaItem)
         player.setPlaybackSpeed(currentSpeed)
         player.prepare()
@@ -587,7 +609,7 @@ class MediaPlayerActivity : AppCompatActivity() {
                         val repairedSummary = withContext(Dispatchers.IO) {
                             MediaAssetHelper.inspectMediaCodecSummary(repairedFile, repairedIsVideo)
                         }
-                        startValidatedExoPlayer(repairedFile, repairedMime, repairedIsVideo, repairedSummary)
+                        startValidatedExoPlayer(repairedFile, repairedIsVideo, repairedSummary)
                         return@launch
                     }
                 }
@@ -620,7 +642,7 @@ class MediaPlayerActivity : AppCompatActivity() {
                 if (remuxedFile != null && remuxedFile.exists()) {
                     currentMediaFile = remuxedFile
                     currentIsVideo = false
-                    startValidatedExoPlayer(remuxedFile, "audio/mp4", isVideo = false, subtitle = "AAC Audio (Remuxed)")
+                    startValidatedExoPlayer(remuxedFile, isVideo = false, subtitle = "AAC Audio (Remuxed)")
                     return@launch
                 }
             }
@@ -838,6 +860,11 @@ class MediaPlayerActivity : AppCompatActivity() {
         }
 
         binding.btnShareMedia.setOnClickListener {
+            val shared = currentDownloadItem?.let { DownloadStorage.sharedFileIntent(this, it, Intent.ACTION_SEND) }
+            if (shared != null && currentMediaFile == null) {
+                startActivity(Intent.createChooser(shared, currentTitle))
+                return@setOnClickListener
+            }
             val file = currentMediaFile
             if (file == null || !file.exists()) {
                 Toast.makeText(this, R.string.error_file_not_found, Toast.LENGTH_SHORT).show()

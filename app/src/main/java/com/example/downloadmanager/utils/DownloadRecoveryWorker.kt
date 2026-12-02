@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import com.example.downloadmanager.model.DownloadDatabase
 import com.example.downloadmanager.model.DownloadStatus
 import com.example.downloadmanager.service.DownloadService
+import kotlinx.coroutines.CancellationException
 
 /**
  * WorkManager worker used for post-boot and background download state recovery.
@@ -80,6 +81,8 @@ class DownloadRecoveryWorker(
             }
 
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Recovery worker failed", e)
             Result.retry()
@@ -90,6 +93,7 @@ class DownloadRecoveryWorker(
         private const val TAG = "DownloadRecoveryWorker"
         private const val UNIQUE_WORK_NAME = "luca_download_recovery_work"
         const val MAX_AUTO_RETRIES = 3
+        const val CHARGING_ONLY_KEY = "download_only_while_charging"
 
         fun enqueueRecovery(context: Context) {
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
@@ -98,6 +102,7 @@ class DownloadRecoveryWorker(
 
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(requiredNetwork)
+                .setRequiresCharging(prefs.getBoolean(CHARGING_ONLY_KEY, false))
                 .build()
 
             val request = OneTimeWorkRequestBuilder<DownloadRecoveryWorker>()
