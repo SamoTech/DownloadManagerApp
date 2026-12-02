@@ -16,16 +16,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -722,6 +723,9 @@ class DownloadManager(
             if (!response.isSuccessful) {
                 throw IOException("HTTP ${response.code}: ${response.message}")
             }
+            if (response.code == 206 && existingLen == 0L) {
+                throw IOException("Unexpected HTTP 206 Partial Content for a full download")
+            }
 
             val responseEtag = response.header("ETag")
             val responseLastMod = response.header("Last-Modified")
@@ -1124,12 +1128,7 @@ class DownloadManager(
                     }
                 }
             }
-            try {
-                workers.awaitAll()
-            } catch (e: Throwable) {
-                workerJob.cancelChildren()
-                throw e
-            }
+            workers.awaitAll()
             if (totalDownloaded.get() != totalSize) {
                 throw IOException("Multi-segment total mismatch: expected $totalSize, got ${totalDownloaded.get()}")
             }
@@ -1141,11 +1140,10 @@ class DownloadManager(
                 expectedSha256 = item.expectedSha256
             )
         } catch (t: Throwable) {
-            if (t !is CancellationException) {
-                // Multi-segment partial file has holes; delete it so a subsequent retry starts cleanly
-                stagingFile.delete()
-            } else {
-                // On pause in multi-segment mode, delete hole-filled file so single-stream resume starts cleanly
+            // Workers can still hold the staging file after another worker fails.
+            // Wait for their file handles to close before removing a file with holes.
+            withContext(NonCancellable) {
+                workerJob.cancelAndJoin()
                 stagingFile.delete()
             }
             throw t
