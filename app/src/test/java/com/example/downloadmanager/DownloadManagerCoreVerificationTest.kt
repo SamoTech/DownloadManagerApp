@@ -836,6 +836,90 @@ class DownloadManagerCoreVerificationTest {
     // =========================================================================
 
     @Test
+    fun fullHttpDownloadRejectsAnUnrequestedPartialBody() = runBlocking {
+        val target = createTempDirectory("http_unsolicited_partial").toFile()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val repository = DownloadRepository(InMemoryDownloadDao())
+        val manager = DownloadManager(null, repository)
+        try {
+            server.createContext("/file.bin") { exchange ->
+                if (exchange.requestMethod == "HEAD") {
+                    exchange.responseHeaders.set("Content-Length", "8")
+                    exchange.sendResponseHeaders(200, -1)
+                    exchange.close()
+                } else {
+                    val probe = exchange.requestHeaders.getFirst("Range") == "bytes=0-0"
+                    val payload = if (probe) byteArrayOf(0) else byteArrayOf(4, 5, 6, 7)
+                    exchange.responseHeaders.set("Content-Range", if (probe) "bytes 0-0/8" else "bytes 4-7/8")
+                    exchange.sendResponseHeaders(206, payload.size.toLong())
+                    exchange.responseBody.use { it.write(payload) }
+                }
+            }
+            server.start()
+            val id = manager.startDownload(
+                DownloadItem(
+                    url = "http://127.0.0.1:${server.address.port}/file.bin",
+                    filename = "file.bin",
+                    savePath = target.absolutePath
+                )
+            )
+            var error: String? = null
+            manager.executeDownloadJob(
+                downloadItem = checkNotNull(repository.getDownloadById(id)),
+                onProgress = { _, _, _, _ -> },
+                onComplete = { fail("A partial response must not complete a full download") },
+                onError = { _, message -> error = message },
+                preferredSegments = 1
+            )
+
+            assertEquals(DownloadStatus.FAILED, repository.getDownloadById(id)?.status)
+            assertTrue(error?.contains("Unexpected HTTP 206") == true)
+            assertFalse(File(target, "file.bin").exists())
+        } finally {
+            server.stop(0)
+            target.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fullMediaAndHlsSegmentsRejectUnrequestedPartialBodies() = runBlocking {
+        val target = createTempDirectory("media_unsolicited_partial").toFile()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val repository = DownloadRepository(InMemoryDownloadDao())
+        val manager = VideoDownloadManager(null, repository)
+        try {
+            server.createContext("/partial.mp3") { exchange ->
+                exchange.responseHeaders.set("Content-Type", "audio/mpeg")
+                exchange.responseHeaders.set("Content-Range", "bytes 4-7/8")
+                exchange.sendResponseHeaders(206, 4)
+                exchange.responseBody.use { it.write(byteArrayOf(4, 5, 6, 7)) }
+            }
+            server.createContext("/media.m3u8") { exchange ->
+                val playlist = "#EXTM3U\n#EXTINF:4,\npartial.mp3\n#EXT-X-ENDLIST\n".toByteArray()
+                exchange.sendResponseHeaders(200, playlist.size.toLong())
+                exchange.responseBody.use { it.write(playlist) }
+            }
+            server.start()
+            val base = "http://127.0.0.1:${server.address.port}"
+            val output = File(target, "out.mp3")
+            val direct = runCatching {
+                manager.streamUrlToFile(1L, "$base/partial.mp3", output, onProgress = { _, _, _, _ -> })
+            }
+            assertTrue(direct.exceptionOrNull()?.message?.contains("Unexpected HTTP 206") == true)
+            assertFalse(output.exists())
+
+            val hls = runCatching {
+                manager.downloadHlsStreamToFile(1L, "$base/media.m3u8", "LucaTest", output) { _, _, _, _ -> }
+            }
+            assertTrue(hls.exceptionOrNull()?.message?.contains("Unexpected HTTP 206") == true)
+            assertEquals(0L, output.length())
+        } finally {
+            server.stop(0)
+            target.deleteRecursively()
+        }
+    }
+
+    @Test
     fun phase3_narrowAtomicProgressUpdate_neverOverwritesPausedOrCancelledState() = runBlocking {
         val dao = InMemoryDownloadDao()
         val repo = DownloadRepository(dao)

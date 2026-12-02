@@ -3319,6 +3319,9 @@ class VideoDownloadManager(
                 }
                 throw IOException("HTTP ${response.code}: ${response.message}")
             }
+            if (response.code == 206) {
+                throw IOException("Unexpected HTTP 206 Partial Content for a full media stream")
+            }
             val contentType = (response.header("Content-Type") ?: "").lowercase(Locale.US)
             if (contentType.contains("mpegurl")) {
                 return downloadHlsStreamToFile(downloadId, effectiveUrl, ua, destFile, onProgress)
@@ -3767,6 +3770,8 @@ class VideoDownloadManager(
                             expectedStart = byteRange.offset,
                             expectedEndInclusive = byteRange.endInclusive
                         )
+                    } else if (resp.code == 206) {
+                        throw IOException("Unexpected HTTP 206 Partial Content for an HLS segment without a byte range")
                     }
 
                     val expectedPartLen = byteRange?.length
