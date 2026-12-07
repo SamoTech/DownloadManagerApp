@@ -1,1 +1,66 @@
-bmFtZTogQW5kcm9pZCBDSSBWYWxpZGF0aW9uCgpvbjoKICBwdXNoOgogICAgYnJhbmNoZXM6IFsgIm1haW4iLCAibWFzdGVyIiBdCiAgcHVsbF9yZXF1ZXN0OgogICAgYnJhbmNoZXM6IFsgIm1haW4iLCAibWFzdGVyIiBdCiAgd29ya2Zsb3dfZGlzcGF0Y2g6CgpwZXJtaXNzaW9uczoKICBjb250ZW50czogd3JpdGUKCmpvYnM6CiAgdmFsaWRhdGU6CiAgICBuYW1lOiBCdWlsZCwgVW5pdCBUZXN0ICYgTGludAogICAgcnVucy1vbjogdWJ1bnR1LWxhdGVzdAogICAgc3RlcHM6CiAgICAgIC0gbmFtZTogQ2hlY2tvdXQgcmVwb3NpdG9yeQogICAgICAgIHVzZXM6IGFjdGlvbnMvY2hlY2tvdXRAdjQKCiAgICAgIC0gbmFtZTogU2V0IHVwIEpESyAyMQogICAgICAgIHVzZXM6IGFjdGlvbnMvc2V0dXAtamF2YUB2NAogICAgICAgIHdpdGg6CiAgICAgICAgICBkaXN0cmlidXRpb246ICd0ZW11cmluJwogICAgICAgICAgamF2YS12ZXJzaW9uOiAnMjEnCgogICAgICAtIG5hbWU6IFNldHVwIEdyYWRsZQogICAgICAgIHVzZXM6IGdyYWRsZS9hY3Rpb25zL3NldHVwLWdyYWRsZUB2NAogICAgICAgIHdpdGg6CiAgICAgICAgICBncmFkbGUtdmVyc2lvbjogJzkuMy4xJwoKICAgICAgLSBuYW1lOiBSZXN0b3JlIG9yIGdlbmVyYXRlIGRlYnVnIGtleXN0b3JlIGlmIGFic2VudAogICAgICAgIHJ1bjogfAogICAgICAgICAgaWYgWyAhIC1mIGRlYnVnLmtleXN0b3JlIF07IHRoZW4KICAgICAgICAgICAgaWYgWyAtZiBkZWJ1Zy5rZXlzdG9yZS5iYXNlNjQgXTsgdGhlbgogICAgICAgICAgICAgIGJhc2U2NCAtZCBkZWJ1Zy5rZXlzdG9yZS5iYXNlNjQgPiBkZWJ1Zy5rZXlzdG9yZQogICAgICAgICAgICBlbHNlCiAgICAgICAgICAgICAga2V5dG9vbCAtZ2Vua2V5cGFpciAtdiAta2V5c3RvcmUgZGVidWcua2V5c3RvcmUgLXN0b3JlcGFzcyBhbmRyb2lkIC1hbGlhcyBhbmRyb2lkZGVidWdrZXkgLWtleXBhc3MgYW5kcm9pZCAta2V5YWxnIFJTQSAta2V5c2l6ZSAyMDQ4IC12YWxpZGl0eSAxMDAwMCAtZG5hbWUgIkNOPUFuZHJvaWQgRGVidWcsTz1BbmRyb2lkLEM9VVMiCiAgICAgICAgICAgIGZpCiAgICAgICAgICBmaQoKICAgICAgLSBuYW1lOiBFbnN1cmUgZ3JhZGxldyBpcyBleGVjdXRhYmxlCiAgICAgICAgcnVuOiBjaG1vZCAreCAuL2dyYWRsZXcKCiAgICAgIC0gbmFtZTogQXNzZW1ibGUgRGVidWcgQVBLCiAgICAgICAgcnVuOiAuL2dyYWRsZXcgOmFwcDphc3NlbWJsZURlYnVnIC0tc3RhY2t0cmFjZQoKICAgICAgLSBuYW1lOiBSdW4gVW5pdCBUZXN0cwogICAgICAgIHJ1bjogLi9ncmFkbGV3IDphcHA6dGVzdERlYnVnVW5pdFRlc3QgLS1zdGFja3RyYWNlCgogICAgICAtIG5hbWU6IFJ1biBBbmRyb2lkIExpbnQKICAgICAgICBydW46IC4vZ3JhZGxldyA6YXBwOmxpbnREZWJ1ZyAtLXN0YWNrdHJhY2UK
+name: Android CI Validation
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    name: Build, Unit Test & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Restore or generate debug keystore if absent
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Assemble Debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Run Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Run Android Lint
+        run: ./gradlew :app:lintDebug --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DownloadManagerApp-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/debug/*.apk
+          generate_release_notes: true
