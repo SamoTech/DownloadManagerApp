@@ -38,18 +38,8 @@ class UnifiedExtractionRouter(
 ) {
 
     companion object {
-        fun defaultStrategies(): List<PlatformExtractor> = listOf(
-            PinterestStrategyExtractor(),
-            SnapchatStrategyExtractor(),
-            LinkedInStrategyExtractor(),
-            TumblrStrategyExtractor(),
-            TwitchStrategyExtractor(),
-            RumbleStrategyExtractor(),
-            BilibiliStrategyExtractor(),
-            BandcampStrategyExtractor(),
-            MixcloudStrategyExtractor(),
-            AudiomackStrategyExtractor()
-        )
+        // PLAY-SAFE: platform strategy extractors are disabled for Google Play policy compliance.
+        fun defaultStrategies(): List<PlatformExtractor> = emptyList()
     }
 
     /**
