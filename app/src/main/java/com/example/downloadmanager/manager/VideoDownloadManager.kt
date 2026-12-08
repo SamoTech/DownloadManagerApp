@@ -443,18 +443,11 @@ class VideoDownloadManager(
                 allowThirdPartyResolvers = isThirdPartyResolverEnabled(),
                 enableHeadlessFallback = !forceRefresh && excludedClients.isEmpty() && isHeadlessSnifferEnabled()
             ) { resolvedUrl ->
+                // PLAY-SAFE: platform-specific stream extraction (YouTube, TikTok, Instagram, X, Facebook,
+                // Reddit, Vimeo, Dailymotion, Pinterest, Threads) is disabled for Google Play policy
+                // compliance. Only archive.org details pages and generic direct/web media are resolved.
                 when {
-                    isYouTubeUrl(resolvedUrl) -> extractYouTubeInfo(resolvedUrl, forceRefresh, excludedClients)
                     isArchiveDetailsUrl(resolvedUrl) -> extractArchiveOrgVideoInfo(resolvedUrl)
-                    isTikTokUrl(resolvedUrl) -> extractTikTokVideoInfo(resolvedUrl) ?: extractGenericOrWebVideoInfo(resolvedUrl)
-                    isTwitterUrl(resolvedUrl) -> extractTwitterVideoInfo(resolvedUrl) ?: extractGenericOrWebVideoInfo(resolvedUrl)
-                    isInstagramUrl(resolvedUrl) -> extractInstagramVideoInfo(resolvedUrl) ?: extractGenericOrWebVideoInfo(resolvedUrl)
-                    isThreadsUrl(resolvedUrl) -> extractThreadsVideoInfo(resolvedUrl)
-                    isFacebookUrl(resolvedUrl) -> extractFacebookVideoInfo(resolvedUrl) ?: extractGenericOrWebVideoInfo(resolvedUrl)
-                    isRedditUrl(resolvedUrl) -> extractRedditVideoInfo(resolvedUrl) ?: extractGenericOrWebVideoInfo(resolvedUrl)
-                    isVimeoUrl(resolvedUrl) -> extractVimeoVideoInfo(resolvedUrl) ?: extractGenericOrWebVideoInfo(resolvedUrl)
-                    isDailymotionUrl(resolvedUrl) -> extractDailymotionVideoInfo(resolvedUrl) ?: extractGenericOrWebVideoInfo(resolvedUrl)
-                    isPinterestUrl(resolvedUrl) -> extractPinterestVideoInfo(resolvedUrl) ?: extractGenericOrWebVideoInfo(resolvedUrl)
                     else -> extractGenericOrWebVideoInfo(resolvedUrl)
                 }
             }
