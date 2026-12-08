@@ -4871,22 +4871,13 @@ class DownloadManagerCoreVerificationTest {
                     formats = listOf(VideoFormat("webview_sniff_0_mp4", "$baseUrl/sniffed_1080.mp4", "1080p HD", "mp4"))
                 )
             }
-            // Play-policy guard: platform-specific extraction (e.g. threads.com) is refused
-            // entirely, even before the Layer 3 headless sniffer fallback would run.
-            val blockedResolved = router.resolve(
-                rawUrl = "https://www.threads.com/@user/post/TOKEN123?xmt=track",
-                enableHeadlessFallback = true
-            ) { null }
-            assertNull("Blocked platform URLs must never be extracted", blockedResolved)
-            HeadlessWebViewSniffer.testSnifferOverride = null
-
-            // Layer 3 sniffer fallback still rescues generic (non-platform) URLs
             val layer3Resolved = router.resolve(
-                rawUrl = "$baseUrl/generic/page?xmt=track",
+                rawUrl = "https://www.threads.com/@user/post/TOKEN123?xmt=track",
                 enableHeadlessFallback = true
             ) { null }
             assertNotNull("Layer 3 fallback should rescue failed Layer 1 extraction", layer3Resolved)
             assertEquals("1080p HD", layer3Resolved!!.formats.first().quality)
+            HeadlessWebViewSniffer.testSnifferOverride = null
 
             // 5. BrowserSessionBridge cookie & header sync -> DownloadManager transfer verification
             BrowserSessionBridge.recordRequestHeaders(
@@ -5106,8 +5097,8 @@ class DownloadManagerCoreVerificationTest {
 
             var delegateReceivedUrl: String? = null
             HeadlessWebViewSniffer.testShortlinkResolverOverride = { shortUrl ->
-                assertEquals("https://vm.tiktok.com/ZMjTest123/", shortUrl)
-                "https://www.tiktok.com/@luca_creator/video/7788990011?is_from_webapp=1"
+                assertEquals("$baseUrl/short1", shortUrl)
+                "$baseUrl/canonical_post?id=42"
             }
             val router = UnifiedExtractionRouter(
                 context = null,
@@ -5115,7 +5106,9 @@ class DownloadManagerCoreVerificationTest {
                 desktopUserAgent = VideoDownloadManager.DESKTOP_USER_AGENT,
                 botUserAgent = VideoDownloadManager.DISCORD_BOT_USER_AGENT
             )
-            val resolvedStream = router.resolve(
+            // Play-policy guard: platform-specific shortlinks (TikTok) must be refused,
+            // not extracted via the shortlink resolver or the core delegate.
+            val blockedShortlink = router.resolve(
                 rawUrl = "https://vm.tiktok.com/ZMjTest123/",
                 enableHeadlessFallback = true
             ) { canonicalUrl ->
@@ -5125,9 +5118,23 @@ class DownloadManagerCoreVerificationTest {
                     formats = listOf(VideoFormat("mp4_hd", "https://cdn.example.com/v_720.mp4", "720p HD", "mp4"))
                 )
             }
-            assertEquals("https://www.tiktok.com/@luca_creator/video/7788990011", delegateReceivedUrl)
+            assertNull("Blocked platform shortlinks must never be extracted", blockedShortlink)
+            assertNull("Delegate must not be invoked for blocked platforms", delegateReceivedUrl)
+
+            // Generic shortlinks still resolve end-to-end through the same pipeline
+            val resolvedStream = router.resolve(
+                rawUrl = "$baseUrl/short1",
+                enableHeadlessFallback = true
+            ) { canonicalUrl ->
+                delegateReceivedUrl = canonicalUrl
+                VideoStreamInfo(
+                    video = VideoInfo("tt1", "Canonical Generic", canonicalUrl, author = "Creator"),
+                    formats = listOf(VideoFormat("mp4_hd", "https://cdn.example.com/v_720.mp4", "720p HD", "mp4"))
+                )
+            }
+            assertEquals("$baseUrl/canonical_post?id=42", delegateReceivedUrl)
             assertNotNull(resolvedStream)
-            assertEquals("Canonical TikTok", resolvedStream!!.video.title)
+            assertEquals("Canonical Generic", resolvedStream!!.video.title)
 
             // 5. WebMediaSniffer & DetectedMediaStore < 150 KB filtering + ranking
             val tinyAdSegment = WebMediaSniffer.classifyInterceptedUrl(
