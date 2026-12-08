@@ -462,7 +462,12 @@ class MusicDownloadManager(
         }
 
         // 3. YouTube or YouTube Music URL
+        // PLAY-SAFE: YouTube / YouTube Music extraction is disabled for Google Play policy
+        // compliance; YouTube URLs are no longer resolved.
         if (VideoDownloadManager.isYouTubeUrl(validUrl)) {
+            return@withContext null
+        }
+        if (false) {
             val ytInfo = YouTubeExtractor(context).extract(
                 url = validUrl,
                 forceRefresh = excludedClients.isNotEmpty(),
