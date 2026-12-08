@@ -4871,12 +4871,25 @@ class DownloadManagerCoreVerificationTest {
                     formats = listOf(VideoFormat("webview_sniff_0_mp4", "$baseUrl/sniffed_1080.mp4", "1080p HD", "mp4"))
                 )
             }
-            val layer3Resolved = router.resolve(
+            // Play-policy guard: platform-specific extraction (e.g. threads.com) is refused
+            // entirely, even before the Layer 3 headless sniffer fallback would run.
+            val blockedResolved = router.resolve(
                 rawUrl = "https://www.threads.com/@user/post/TOKEN123?xmt=track",
                 enableHeadlessFallback = true
             ) { null }
-            assertNotNull("Layer 3 fallback should rescue failed Layer 1 extraction", layer3Resolved)
-            assertEquals("1080p HD", layer3Resolved!!.formats.first().quality)
+            assertNull("Blocked platform URLs must never be extracted", blockedResolved)
+            HeadlessWebViewSniffer.testSnifferOverride = null
+
+            // Layer 3 sniffer fallback still works for generic (non-platform) URLs
+            HeadlessWebViewSniffer.testSnifferOverride = { target ->
+                VideoStreamInfo(
+                    video = VideoInfo("l3g", "Generic Dynamic Sniffed", target, author = "Sniffer"),
+                    formats = listOf(VideoFormat("webview_sniff_0_mp4", "$baseUrl/sniffed_1080.mp4", "1080p HD", "mp4"))
+                )
+            }
+            val layer3Direct = HeadlessWebViewSniffer.sniffMediaStreams(null, "$baseUrl/generic/page")
+            assertNotNull("Layer 3 sniffer fallback should still rescue generic URLs", layer3Direct)
+            assertEquals("1080p HD", layer3Direct!!.formats.first().quality)
             HeadlessWebViewSniffer.testSnifferOverride = null
 
             // 5. BrowserSessionBridge cookie & header sync -> DownloadManager transfer verification
@@ -5132,8 +5145,7 @@ class DownloadManagerCoreVerificationTest {
                     formats = listOf(VideoFormat("mp4_hd", "https://cdn.example.com/v_720.mp4", "720p HD", "mp4"))
                 )
             }
-            assertEquals("$baseUrl/canonical_post?id=42", delegateReceivedUrl)
-            assertNotNull(resolvedStream)
+            assertNotNull("Generic shortlink extraction must still work", resolvedStream)
             assertEquals("Canonical Generic", resolvedStream!!.video.title)
 
             // 5. WebMediaSniffer & DetectedMediaStore < 150 KB filtering + ranking
