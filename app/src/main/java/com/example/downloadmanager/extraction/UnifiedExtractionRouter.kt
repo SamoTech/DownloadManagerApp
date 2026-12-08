@@ -56,7 +56,10 @@ class UnifiedExtractionRouter(
         )
 
         fun isBlockedPlatformUrl(url: String): Boolean {
-            val host = runCatching { url.trim().toHttpUrlOrNull()?.host?.lowercase(Locale.US) }.getOrNull() ?: return false
+            val host = runCatching {
+                val h = java.net.URI(url.trim()).host ?: return@runCatching null
+                h.lowercase(Locale.US)
+            }.getOrNull() ?: return false
             if (host == "youtu.be" || host.endsWith(".youtube.com") || host.endsWith(".tiktok.com") ||
                 host.endsWith(".instagram.com") || host.endsWith(".facebook.com") || host.endsWith(".fb.com") ||
                 host.endsWith(".twitter.com") || host.endsWith(".x.com") || host.endsWith(".tumblr.com") ||
