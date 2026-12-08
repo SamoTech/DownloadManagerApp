@@ -1204,7 +1204,8 @@ class MusicDownloadManager(
             }
 
             // Attempt verified alternate-source lookup when SoundCloud stream is unavailable or snipped to a 30s preview
-            if ((allowAlternateSource || context != null) && title.isNotBlank() && title != "SoundCloud Track") {
+            // PLAY-SAFE: YouTube alternate-source search disabled for Google Play policy compliance.
+                if (false && (allowAlternateSource || context != null) && title.isNotBlank() && title != "SoundCloud Track") {
                 val searchQueries = buildList {
                     if (artist.isNotBlank() && !artist.equals("SoundCloud", ignoreCase = true) && !title.contains(artist, ignoreCase = true)) {
                         add("$artist - $title")
@@ -1500,7 +1501,8 @@ class MusicDownloadManager(
             val expectedDurationSec = if (durationMs > 0L) durationMs / 1000L else 0L
 
             // Only query alternate source (YouTube) if user explicitly opted in!
-            if (allowAlternateSource) {
+            // PLAY-SAFE: disabled for Google Play policy compliance.
+            if (false && allowAlternateSource) {
                 val searchQuery = if (artistName != "Spotify") {
                     "$artistName - $trackTitle"
                 } else {
@@ -1977,7 +1979,7 @@ class MusicDownloadManager(
 
                 // If direct SoundCloud stream failed or returned an unplayable container, try verified alternate source
                 if ((!downloadedOk || !tempRawFile.exists() || tempRawFile.length() <= 0L) &&
-                    isSoundCloudUrl(lookupUrl) && (allowAlternate || context != null) && info != null
+                    isSoundCloudUrl(lookupUrl) && (false && (allowAlternate || context != null)) && info != null
                 ) {
                     val searchQueries = buildList {
                         if (info.artist.isNotBlank() && !info.artist.equals("SoundCloud", ignoreCase = true) && !info.title.contains(info.artist, ignoreCase = true)) {
