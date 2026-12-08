@@ -467,56 +467,7 @@ class MusicDownloadManager(
         if (VideoDownloadManager.isYouTubeUrl(validUrl)) {
             return@withContext null
         }
-        if (false) {
-            val ytInfo = YouTubeExtractor(context).extract(
-                url = validUrl,
-                forceRefresh = excludedClients.isNotEmpty(),
-                excludedClients = excludedClients
-            )
-            if (ytInfo != null && ytInfo.formats.isNotEmpty()) {
-                val wantWebm = preferredFormatCode?.lowercase(Locale.US)?.startsWith("ogg") == true
-                val audioCandidates = ytInfo.formats
-                    .filter { it.isAudioOnly }
-                    .sortedByDescending { fmt ->
-                        val containerBonus = when {
-                            wantWebm && fmt.container == "webm" -> 10000
-                            !wantWebm && fmt.container == "m4a" -> 10000
-                            else -> 0
-                        }
-                        containerBonus + (fmt.audioBitrate ?: 0)
-                    }
-                val bestAudio = audioCandidates.firstOrNull()
-                    ?: ytInfo.formats.firstOrNull { it.formatId.startsWith("muxed_") }
-                    ?: ytInfo.formats.firstOrNull()
-                val alternateAudio = audioCandidates.firstOrNull { it.url != bestAudio?.url }
-                    ?: ytInfo.formats.firstOrNull { it.url != bestAudio?.url }
 
-                val host = validUrl.toHttpUrlOrNull()?.host.orEmpty()
-                val platformName = if (UrlClassifier.matchesDomain(host, "music.youtube.com")) {
-                    "YouTube Music"
-                } else {
-                    "YouTube Audio"
-                }
-
-                val info = MusicTrackInfo(
-                    title = ytInfo.title,
-                    artist = ytInfo.author.ifBlank { platformName },
-                    platform = platformName,
-                    sourceUrl = validUrl,
-                    directAudioUrl = bestAudio?.url,
-                    fallbackAudioUrl = alternateAudio?.url,
-                    containerExt = bestAudio?.container?.let { if (it == "webm") ".webm" else ".m4a" },
-                    estimatedSizeBytes = bestAudio?.fileSize ?: 0L,
-                    mediaSource = "$platformName Direct Stream",
-                    isPreview = false,
-                    durationSeconds = ytInfo.duration
-                )
-                if (excludedClients.isEmpty()) {
-                    trackInfoCache[cacheKey] = info
-                }
-                return@withContext info
-            }
-        }
 
         // 4. Internet Archive item page (https://archive.org/details/<itemId>)
         val httpUrl = validUrl.toHttpUrlOrNull()
