@@ -4871,13 +4871,22 @@ class DownloadManagerCoreVerificationTest {
                     formats = listOf(VideoFormat("webview_sniff_0_mp4", "$baseUrl/sniffed_1080.mp4", "1080p HD", "mp4"))
                 )
             }
-            val layer3Resolved = router.resolve(
+            // Play-policy guard: platform-specific extraction (e.g. threads.com) is refused
+            // entirely, even before the Layer 3 headless sniffer fallback would run.
+            val blockedResolved = router.resolve(
                 rawUrl = "https://www.threads.com/@user/post/TOKEN123?xmt=track",
+                enableHeadlessFallback = true
+            ) { null }
+            assertNull("Blocked platform URLs must never be extracted", blockedResolved)
+            HeadlessWebViewSniffer.testSnifferOverride = null
+
+            // Layer 3 sniffer fallback still rescues generic (non-platform) URLs
+            val layer3Resolved = router.resolve(
+                rawUrl = "$baseUrl/generic/page?xmt=track",
                 enableHeadlessFallback = true
             ) { null }
             assertNotNull("Layer 3 fallback should rescue failed Layer 1 extraction", layer3Resolved)
             assertEquals("1080p HD", layer3Resolved!!.formats.first().quality)
-            HeadlessWebViewSniffer.testSnifferOverride = null
 
             // 5. BrowserSessionBridge cookie & header sync -> DownloadManager transfer verification
             BrowserSessionBridge.recordRequestHeaders(
