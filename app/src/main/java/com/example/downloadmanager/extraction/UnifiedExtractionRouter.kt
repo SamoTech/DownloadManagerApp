@@ -38,6 +38,40 @@ class UnifiedExtractionRouter(
 ) {
 
     companion object {
+        /**
+         * Play-policy guard: these third-party video/social platforms prohibit stream
+         * extraction by their terms of service, and publishing an app that does it risks
+         * Google Play rejection or account strikes. Extraction is refused for these hosts;
+         * generic direct downloads (any site serving media/file URLs directly) still work.
+         */
+        private val BLOCKED_PLATFORM_HOSTS = setOf(
+            "youtube.com", "youtu.be", "youtube-nocookie.com", "music.youtube.com",
+            "tiktok.com", "vm.tiktok.com",
+            "instagram.com", "instagr.am", "threads.net", "threads.com",
+            "facebook.com", "fb.watch", "fb.com", "m.facebook.com",
+            "twitter.com", "x.com", "t.co",
+            "snapchat.com", "twitch.tv", "pinterest.com", "pin.it",
+            "linkedin.com", "tumblr.com", "reddit.com", "redd.it",
+            "bilibili.com", "rumble.com", "dailymotion.com", "vimeo.com"
+        )
+
+        fun isBlockedPlatformUrl(url: String): Boolean {
+            val host = runCatching {
+                val h = java.net.URI(url.trim()).host ?: return@runCatching null
+                h.lowercase(Locale.US)
+            }.getOrNull() ?: return false
+            if (host == "youtu.be" || host.endsWith(".youtube.com") || host.endsWith(".tiktok.com") ||
+                host.endsWith(".instagram.com") || host.endsWith(".facebook.com") || host.endsWith(".fb.com") ||
+                host.endsWith(".twitter.com") || host.endsWith(".x.com") || host.endsWith(".tumblr.com") ||
+                host.endsWith(".reddit.com") || host.endsWith(".pinterest.com") || host.endsWith(".snapchat.com") ||
+                host.endsWith(".twitch.tv") || host.endsWith(".linkedin.com") || host.endsWith(".bilibili.com") ||
+                host.endsWith(".rumble.com") || host.endsWith(".dailymotion.com") || host.endsWith(".vimeo.com") ||
+                host.endsWith(".threads.net") || host.endsWith(".threads.com") || host.endsWith(".redd.it") ||
+                host.endsWith(".pin.it") || host.endsWith(".t.co") || host.endsWith(".instagr.am") ||
+                host.endsWith(".fb.watch") || host.endsWith(".music.youtube.com")) return true
+            return host in BLOCKED_PLATFORM_HOSTS
+        }
+
         fun defaultStrategies(): List<PlatformExtractor> = listOf(
             PinterestStrategyExtractor(),
             SnapchatStrategyExtractor(),
@@ -103,6 +137,9 @@ class UnifiedExtractionRouter(
     ): VideoStreamInfo? {
         val cleanedInput = UrlNormalizer.stripTrackingParameters(rawUrl)
 
+        // Reject blocked inputs before reading captures or following redirects.
+        if (isBlockedPlatformUrl(cleanedInput)) return null
+
         // Check if built-in live browser already intercepted exact playable media for this page URL
         val liveCaptured = BrowserSessionBridge.getCapturedMediaForPage(cleanedInput)
             .filter { !it.isImage }
@@ -118,6 +155,11 @@ class UnifiedExtractionRouter(
             rawUrl = cleanedInput,
             enableWebViewFallback = enableHeadlessFallback
         )
+
+        // Play-policy guard: refuse extraction for third-party video/social platforms
+        if (isBlockedPlatformUrl(resolvedUrl)) {
+            return null
+        }
 
         // Check if the WebView shortlink resolver or live browser already captured streams on the canonical URL
         if (resolvedUrl != cleanedInput) {
