@@ -72,18 +72,8 @@ class UnifiedExtractionRouter(
             return host in BLOCKED_PLATFORM_HOSTS
         }
 
-        fun defaultStrategies(): List<PlatformExtractor> = listOf(
-            PinterestStrategyExtractor(),
-            SnapchatStrategyExtractor(),
-            LinkedInStrategyExtractor(),
-            TumblrStrategyExtractor(),
-            TwitchStrategyExtractor(),
-            RumbleStrategyExtractor(),
-            BilibiliStrategyExtractor(),
-            BandcampStrategyExtractor(),
-            MixcloudStrategyExtractor(),
-            AudiomackStrategyExtractor()
-        )
+        // Keep the host checks in place even when platform strategies are disabled.
+        fun defaultStrategies(): List<PlatformExtractor> = emptyList()
     }
 
     /**
