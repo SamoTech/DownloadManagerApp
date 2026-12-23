@@ -5109,8 +5109,9 @@ class DownloadManagerCoreVerificationTest {
             )
 
             var delegateReceivedUrl: String? = null
-            HeadlessWebViewSniffer.testShortlinkResolverOverride = { shortUrl ->
-                assertEquals("$baseUrl/short1", shortUrl)
+            var webViewCalls = 0
+            HeadlessWebViewSniffer.testShortlinkResolverOverride = {
+                webViewCalls++
                 "$baseUrl/canonical_post?id=42"
             }
             val router = UnifiedExtractionRouter(
@@ -5134,9 +5135,11 @@ class DownloadManagerCoreVerificationTest {
             assertNull("Blocked platform shortlinks must never be extracted", blockedShortlink)
             assertNull("Delegate must not be invoked for blocked platforms", delegateReceivedUrl)
 
-            // Generic shortlinks still resolve end-to-end through the same pipeline
+            assertEquals("Blocked input must never reach WebView", 0, webViewCalls)
+
+            // Exercise a real loopback redirect chain without relying on a third-party host.
             val resolvedStream = router.resolve(
-                rawUrl = "$baseUrl/short1",
+                rawUrl = "$baseUrl/hop1",
                 enableHeadlessFallback = true
             ) { canonicalUrl ->
                 delegateReceivedUrl = canonicalUrl
@@ -5145,6 +5148,7 @@ class DownloadManagerCoreVerificationTest {
                     formats = listOf(VideoFormat("mp4_hd", "https://cdn.example.com/v_720.mp4", "720p HD", "mp4"))
                 )
             }
+            assertEquals("$baseUrl/final_post?id=77", delegateReceivedUrl)
             assertNotNull("Generic shortlink extraction must still work", resolvedStream)
             assertEquals("Canonical Generic", resolvedStream!!.video.title)
 

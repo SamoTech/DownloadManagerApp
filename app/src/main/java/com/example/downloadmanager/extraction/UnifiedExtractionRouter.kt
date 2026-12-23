@@ -137,6 +137,9 @@ class UnifiedExtractionRouter(
     ): VideoStreamInfo? {
         val cleanedInput = UrlNormalizer.stripTrackingParameters(rawUrl)
 
+        // Reject blocked inputs before reading captures or following redirects.
+        if (isBlockedPlatformUrl(cleanedInput)) return null
+
         // Check if built-in live browser already intercepted exact playable media for this page URL
         val liveCaptured = BrowserSessionBridge.getCapturedMediaForPage(cleanedInput)
             .filter { !it.isImage }
@@ -154,7 +157,7 @@ class UnifiedExtractionRouter(
         )
 
         // Play-policy guard: refuse extraction for third-party video/social platforms
-        if (isBlockedPlatformUrl(cleanedInput) || isBlockedPlatformUrl(resolvedUrl)) {
+        if (isBlockedPlatformUrl(resolvedUrl)) {
             return null
         }
 
