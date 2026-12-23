@@ -5109,6 +5109,13 @@ class DownloadManagerCoreVerificationTest {
             )
 
             var delegateReceivedUrl: String? = null
+            // Use an actual shortener-shaped host while keeping every request on loopback.
+            val shortClient = okClient.newBuilder().dns(object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<java.net.InetAddress> {
+                    require(hostname == "share.example.org" || hostname == "127.0.0.1")
+                    return listOf(java.net.InetAddress.getByName("127.0.0.1"))
+                }
+            }).build()
             var webViewCalls = 0
             HeadlessWebViewSniffer.testShortlinkResolverOverride = {
                 webViewCalls++
@@ -5116,7 +5123,7 @@ class DownloadManagerCoreVerificationTest {
             }
             val router = UnifiedExtractionRouter(
                 context = null,
-                httpClient = okClient,
+                httpClient = shortClient,
                 desktopUserAgent = VideoDownloadManager.DESKTOP_USER_AGENT,
                 botUserAgent = VideoDownloadManager.DISCORD_BOT_USER_AGENT
             )
@@ -5139,7 +5146,7 @@ class DownloadManagerCoreVerificationTest {
 
             // Exercise a real loopback redirect chain without relying on a third-party host.
             val resolvedStream = router.resolve(
-                rawUrl = "$baseUrl/hop1",
+                rawUrl = "http://share.example.org:$port/hop1",
                 enableHeadlessFallback = true
             ) { canonicalUrl ->
                 delegateReceivedUrl = canonicalUrl
